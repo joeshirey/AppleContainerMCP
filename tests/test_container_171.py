@@ -24,17 +24,17 @@ def _tool_descriptions() -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# AC1 — RECOMMENDED_CLI_VERSION == (1, 7, 1) & check_environment() boundary
+# AC1 — RECOMMENDED_CLI_VERSION >= (1, 7, 1) & check_environment() boundary
 # ---------------------------------------------------------------------------
 
 
-def test_recommended_cli_version_constant_is_1_7_1():
-    assert cli_wrapper.RECOMMENDED_CLI_VERSION == (1, 7, 1)
+def test_recommended_cli_version_constant_is_at_least_1_7_1():
+    assert cli_wrapper.RECOMMENDED_CLI_VERSION >= (1, 7, 1)
 
 
 def test_check_environment_1_7_1_upgrade_boundary(mocker):
-    older_versions = ["1.0.0", "1.4.1", "1.6.0", "1.6.1", "1.7.0"]
-    current_or_newer_versions = ["1.7.1", "1.7.2", "1.8.0", "2.0.0"]
+    older_versions = ["1.0.0", "1.4.1", "1.6.0", "1.6.1", "1.7.0", "1.7.1"]
+    current_or_newer_versions = ["1.8.0", "1.8.1", "2.0.0"]
 
     for version in older_versions:
         cli_wrapper._detect_cli_version.cache_clear()
@@ -46,7 +46,7 @@ def test_check_environment_1_7_1_upgrade_boundary(mocker):
         assert result["status"] == "ok"
         assert result["cli_version"] == version
         assert "recommendation" in result
-        assert "1.7.1" in result["recommendation"]
+        assert "1.8.0" in result["recommendation"]
         assert version in result["recommendation"]
 
     for version in current_or_newer_versions:

@@ -62,6 +62,9 @@ def run_container(
     The upstream CLI also accepts a "NONE" sentinel there to clear the defaults and widen the
     container's attack surface; this tool rejects that value and only supports the additive form.
 
+    In Apple Container 1.8.0+, avoid read-write bind mounts with untrusted containers and prefer
+    read-only mounts (`:ro` / `readonly`) whenever writable host access is not strictly required.
+
     Examples:
       run_container("debian", memory="4g", cpus=2, ports=["8080:8080"])
       run_container("ubuntu", rm=True, detach=False, args_override=["bash", "-c", "echo hi"])
@@ -204,9 +207,12 @@ def run_container(
 
 
 @mcp.tool()
-def list_containers(include_stopped: bool = True) -> Dict[str, Any]:
+def list_containers(include_stopped: bool = True, labels: Optional[List[str]] = None) -> Dict[str, Any]:
     """
     View running (and optionally stopped) containers.
+
+    `labels` (Apple Container 1.8.0+) filters containers using repeatable `--label <spec>`
+    flags (`key` presence and `key=value` exact match, combined with logical AND).
 
     In Apple Container 1.7.1+, `container list` hides `cluster` nodes even with `--all`
     (and `-a`), and `start`, `stop`, `kill`, and `delete` report named cluster nodes as
@@ -216,6 +222,27 @@ def list_containers(include_stopped: bool = True) -> Dict[str, Any]:
     args = ["ls"]
     if include_stopped:
         args.append("-a")
+
+    if labels:
+        for spec in labels:
+            if not spec.strip() or spec.startswith("-"):
+                return {
+                    "status": "error",
+                    "message": (
+                        f"Invalid label filter: {spec!r}. Provide a nonempty 'key' or 'key=value' "
+                        "spec that does not start with '-'."
+                    ),
+                }
+            if "=" in spec and not spec.split("=", 1)[0].strip():
+                return {
+                    "status": "error",
+                    "message": f"Invalid label filter: {spec!r}. Label key before '=' cannot be empty.",
+                }
+        version = _detect_cli_version()
+        if version is not None and version < (1, 8, 0):
+            return {"status": "error", "message": "labels filtering requires Apple Container CLI 1.8.0+."}
+        for spec in labels:
+            args.extend(["--label", spec])
 
     try:
         result = _run_container_cmd(args)
@@ -287,6 +314,10 @@ def export_container(container_id: str, output_file: Optional[str] = None) -> Di
     """
     Export a container's filesystem as a tar archive (OCI layout). Requires an output_file path.
     Works on running containers as well as stopped ones (Apple Container 1.2.1+).
+
+    In Apple Container 1.8.0+, `container export` uses atomic `rename(2)` replacement (no
+    longer deleting an existing target file or directory before moving the archive into place)
+    and includes the EXT4 short-read memory leak fix (`GHSA-pqjf-4j8f-r7vr`).
     """
     if not output_file:
         return {"status": "error", "message": "output_file is required to save the tar archive."}
@@ -465,6 +496,10 @@ def clean_container(container_id: str) -> Dict[str, Any]:
 
     Requires CLI 1.4.1+. Mutates disk allocation, but does not delete the container
     or prune resources. The container must already be running.
+
+    In Apple Container 1.8.0+, the runtime performs periodic background rootfs and
+    rw-volume trimming while `clean_container` remains available for on-demand
+    space reclamation.
     """
     if not container_id.strip() or container_id.startswith("-"):
         return {"status": "error", "message": "Provide a nonempty container ID that does not start with '-'."}

@@ -222,7 +222,7 @@ def test_check_environment_ok_when_version_current(mocker):
     try:
         mocker.patch(
             "subprocess.run",
-            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.7.1 (build: release)", ""),
+            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.8.0 (build: release)", ""),
         )
 
         result = system.check_environment()
@@ -230,6 +230,7 @@ def test_check_environment_ok_when_version_current(mocker):
         assert result["status"] == "ok"
         assert result["cli_major_version"] == 1
         assert result.get("warning") is None
+        assert result.get("recommendation") is None
     finally:
         cli_wrapper._detect_cli_version.cache_clear()
 
@@ -264,15 +265,15 @@ def test_check_environment_recommends_upgrade_on_older_version(mocker):
     try:
         mocker.patch(
             "subprocess.run",
-            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.6.1 (build: release)", ""),
+            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.7.1 (build: release)", ""),
         )
 
         result = system.check_environment()
 
         assert result["status"] == "ok"
-        assert result["cli_version"] == "1.6.1"
+        assert result["cli_version"] == "1.7.1"
         assert "recommendation" in result
-        assert "1.7.1" in result["recommendation"]
+        assert "1.8.0" in result["recommendation"]
     finally:
         cli_wrapper._detect_cli_version.cache_clear()
 
@@ -285,13 +286,13 @@ def test_check_environment_no_recommendation_on_current_version(mocker):
     try:
         mocker.patch(
             "subprocess.run",
-            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.7.1 (build: release)", ""),
+            return_value=subprocess.CompletedProcess([], 0, "container CLI version 1.8.0 (build: release)", ""),
         )
 
         result = system.check_environment()
 
         assert result["status"] == "ok"
-        assert result["cli_version"] == "1.7.1"
+        assert result["cli_version"] == "1.8.0"
         assert result.get("recommendation") is None
     finally:
         cli_wrapper._detect_cli_version.cache_clear()

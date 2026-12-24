@@ -170,7 +170,9 @@ def system_property_list() -> Dict[str, Any]:
 
     Starting in Apple Container 1.7.1, `~/.config/container/config.toml` also supports
     `[dns]` TOML defaults (`dns`, `dns-search`, `dns-option`, `dns-domain`) for
-    container DNS configuration.
+    container DNS configuration. Starting in Apple Container 1.8.0,
+    `~/.config/container/config.toml` also defaults `[build] debug = false` for
+    opt-in builder debug endpoints.
     """
     try:
         result = _run_container_cmd(["system", "property", "list"])
@@ -270,8 +272,9 @@ def check_environment() -> Dict[str, Any]:
         recommended = ".".join(map(str, RECOMMENDED_CLI_VERSION))
         result["recommendation"] = (
             f"Apple Container {recommended} is recommended (you have {version_text}). "
-            "It includes upstream security fixes for image loading, Unix sockets, Kubernetes kubeconfig merging, "
-            "digest-pinned image pulls, and build-context symlink handling, plus 1.7.1 runtime and cluster lifecycle updates. "
+            "It includes upstream security fixes including EXT4 reader/formatter and `container export` "
+            "hardening, Unix socket permissions, and owner-only kubeconfig permissions, plus 1.8.0 "
+            "label filtering, volume journaling, and opt-in builder debug updates. "
             "Upgrade with `brew upgrade container`."
         )
     return result
