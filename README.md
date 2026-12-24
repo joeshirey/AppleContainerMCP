@@ -17,7 +17,7 @@ The package installs two commands. `apple-container-mcp` is the MCP server descr
    brew install uv
    ```
 
-3. **Apple Container CLI**: **Requires container CLI 1.0+; 1.7.1 is recommended and locally tested.** Use Apple Silicon with macOS 26 or newer. Version 1.7.1 adds `cpuUtilization` to `container stats`, enforces a `cluster`-node lifecycle boundary (`container list` even with `--all` hides cluster nodes), supports `[dns]` defaults in `~/.config/container/config.toml`, excludes container data volumes from Time Machine snapshots, fixes BuildKit `:authority` gRPC headers and build-context handling, ships Kata kernel `4.3.1` and Containerization `0.54.0`, and retains all 1.4.1–1.6.1 security and stability fixes across image loading, Unix sockets, kubeconfig merging, digest-pinned pulls, build-context symlinks, OCI platform/runtime inference, and signal passing. `check_environment` reports the full patch version and recommends upgrading older installations. New tools have their own version requirements: `clean_container` requires 1.4.1+, and `commit_container` and `run_container(network_aliases=...)` require 1.6.0+. Install via Homebrew, then start the system service:
+3. **Apple Container CLI**: **Requires container CLI 1.0+; 1.8.0 is recommended and locally tested.** Use Apple Silicon with macOS 26 or later (App Sandbox clients are unsupported). Version 1.8.0 adds label filtering on `container list` (`--label` / `-l`, `key` or `key=value`, logical AND), enables ordered `ext4` journaling by default on named volumes (`journal=none` opt-out, 512 GiB sparse default cap, size range validation), makes builder debug mode opt-in (`--debug` / `[build] debug = true`, default `false` so unauthenticated `:10000` / `:10001` endpoints are off unless explicitly enabled), makes `container export -o` atomic via `rename(2)`, adds periodic background rootfs/rw-volume trimming, warns on unreadable images in `image ls` while exiting 0, protects infrastructure images in `image load`, warns on read-write mounts for untrusted containers, adds failed network creation cleanup, fixes the port 1 range check and memory size validation, addresses 8 GHSAs (including `GHSA-pqjf-4j8f-r7vr`, `GHSA-qc5q-w8wf-cxr2`, and `GHSA-wjrx-pwwp-2xw3`), and ships Containerization `0.60.1`. `check_environment` reports the full patch version and recommends upgrading older installations. Tool-specific version requirements: `clean_container` requires 1.4.1+, `commit_container` and `run_container(network_aliases=...)` require 1.6.0+, and `list_containers(labels=...)` requires 1.8.0+. Install via Homebrew, then start the system service:
 
    ```bash
    brew install container
@@ -339,6 +339,31 @@ data volumes from Time Machine snapshots, fixes BuildKit `:authority` gRPC
 header and build-context regressions, and updates the runtime stack to Kata
 kernel `4.3.1` and Containerization `0.54.0`.
 
+### Label filtering, volume journaling, and opt-in builder debug on 1.8.0
+
+`list_containers(labels=[...])` (1.8.0+) passes repeatable `--label` (`-l`)
+filters to `container ls` (supporting `key` presence and `key=value` exact
+match combined with logical AND; version-gated on 1.8.0+ with validation
+rejecting empty or leading-dash specs).
+
+`create_volume` creates named volumes using Apple Container 1.8.0+'s default
+ordered `ext4` journaling (`journal=none` opts out on the CLI), sparse up to a
+512 GiB default cap unless `size` (`-s`) is set, with size range validation on
+volume and journal sizes.
+
+`builder_start` intentionally keeps builder debug mode disabled: Apple
+Container 1.8.0+ makes builder debug opt-in (`--debug` or `[build] debug = true`
+in `~/.config/container/config.toml`, default `false`) because debug mode
+exposes unauthenticated pprof (`:10000`) and BuildKit (`:10001`) endpoints.
+These endpoints remain intentionally unexposed in MCP.
+
+Additional 1.8.0 runtime, storage, and security updates:
+- `export_container` benefits from atomic `container export -o` output writes via `rename(2)`.
+- Periodic background rootfs and rw-volume trimming runs automatically while `clean_container` stays available for on-demand reclamation.
+- `list_images` (`image ls`) warns on unreadable images while exiting `0`; `image load` protects infrastructure images from being overwritten.
+- `run_container` advises against read-write bind mounts with untrusted containers (prefer `:ro`).
+- Upstream fixes include failed network creation cleanup, a port 1 range fix, memory size validation, 8 GHSAs (including `GHSA-pqjf-4j8f-r7vr`, `GHSA-qc5q-w8wf-cxr2`, and `GHSA-wjrx-pwwp-2xw3`), and Containerization `0.60.1`. App Sandbox clients remain unsupported.
+
 ---
 
 ## 💬 10 Natural Language Prompt Examples
@@ -363,7 +388,7 @@ Once the MCP server is configured in your LLM client, you can use natural langua
 ### Tools Exposed
 
 - **System**: `check_apiserver_status`, `start_system`, `stop_system`, `system_status`, `system_version`, `system_property_list`, `system_df`, `system_logs`, `check_environment`
-- **Containers**: `run_container` (supports `--init-image`, rosetta, platform, labels, `shm_size`, and more), `list_containers`, `start_container`, `stop_container`, `remove_container`, `export_container`, `commit_container` (1.6.0+), `inspect_container`, `exec_in_container`, `get_logs`, `prune_containers`, `stats_container`, `clean_container` (1.4.1+, reclaims filesystem space in a running container and its named volumes)
+- **Containers**: `run_container` (supports `--init-image`, rosetta, platform, labels, `shm_size`, and more), `list_containers` (supports `labels` filtering on 1.8.0+), `start_container`, `stop_container`, `remove_container`, `export_container`, `commit_container` (1.6.0+), `inspect_container`, `exec_in_container`, `get_logs`, `prune_containers`, `stats_container`, `clean_container` (1.4.1+, reclaims filesystem space in a running container and its named volumes)
 - **Files**: `copy_to_container`, `copy_from_container`
 - **Machines**: `create_machine` (supports nested virtualization on container 1.1+), `run_machine`, `list_machines`, `inspect_machine`, `set_machine`, `set_default_machine`, `machine_logs`, `stop_machine`, `delete_machine`
 - **Images**: `list_images`, `pull_image`, `build_image`, `check_build_status`, `list_builds`, `tag_image`, `push_image`, `inspect_image`, `remove_image`, `prune_images`

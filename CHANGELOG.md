@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-24
+
+### Added
+- Apple Container 1.8.0 support, validated against the installed 1.8.0 CLI.
+- `list_containers(labels=...)` (1.8.0+, version-gated) supporting repeatable `--label` (`-l`) filters (`key` presence and `key=value` exact match combined with logical AND), plus live smoke coverage in `scripts/smoke_test.py`.
+- Updated tool documentation contracts across `create_volume`, `list_images`, `builder_start`, `run_container`, `export_container`, `clean_container`, and `system_property_list` covering Apple Container 1.8.0 behavior.
+
+### Changed
+- Bumped `RECOMMENDED_CLI_VERSION` in `cli_wrapper.py` to `(1, 8, 0)` and updated `check_environment()` recommendations to highlight Apple Container 1.8.0 security and runtime improvements.
+- Package version bumped from `0.7.2` to `0.8.0` across `pyproject.toml`, `src/apple_container_mcp/__init__.py`, and `uv.lock`.
+
+### Security
+- `builder_start` deliberately keeps builder debug mode disabled (never passes `--debug` and exposes no `debug` parameter): on 1.8.0+, builder debug (`--debug` or `[build] debug = true`, default `false`) is opt-in because it exposes unauthenticated pprof (`:10000`) and BuildKit (`:10001`) endpoints, which remain intentionally unexposed in MCP.
+- Recommends upgrading to Apple Container 1.8.0 for 8 GHSAs (including `GHSA-pqjf-4j8f-r7vr`, `GHSA-qc5q-w8wf-cxr2`, and `GHSA-wjrx-pwwp-2xw3`), `image load` infrastructure-image protection, and read-write mount warnings for untrusted containers.
+
+### Compatibility
+- The minimum CLI policy remains `1.0+` (macOS 26 or later on Apple Silicon; App Sandbox clients are unsupported); `1.8.0` is now recommended.
+- Named volumes default to ordered `ext4` journaling (`journal=none` opt-out on the CLI) with a 512 GiB sparse default cap and size range validation on volume and journal sizes.
+- Upstream 1.8.0 also adds atomic `container export -o` output via `rename(2)`, periodic background rootfs and rw-volume trimming, `image ls` exit-0 warnings on unreadable images, failed network creation cleanup, a port 1 range fix, memory size validation, and Containerization `0.60.1`.
+
 ## [0.7.2] - 2026-11-08
 
 ### Added
