@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -10,6 +11,9 @@ from unittest.mock import patch
 import pytest
 
 SMOKE_TEST_PATH = Path(__file__).resolve().parents[1] / "scripts" / "smoke_test.py"
+
+ListFactory = Callable[[str, list[str] | None], Any]
+StatsFactory = Callable[[str], Any]
 
 
 def _load_smoke_test_module() -> ModuleType:
@@ -20,11 +24,17 @@ def _load_smoke_test_module() -> ModuleType:
     return module
 
 
+def _default_list_factory(container_name: str, _labels: list[str] | None) -> list[dict[str, Any]]:
+    return [{"configuration": {"id": container_name}}]
+
+
 def _run_smoke_main(
     smoke_test: ModuleType,
     tmp_path: Path,
-    stats_factory: Any,
+    stats_factory: StatsFactory,
     cleaned: dict[str, list[str]] | None = None,
+    list_factory: ListFactory | None = None,
+    recorded: dict[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     """Execute smoke_test.main() against stubbed external tool and subprocess boundaries."""
     if cleaned is None:
@@ -34,14 +44,29 @@ def _run_smoke_main(
             "networks": [],
             "images": [],
         }
-    state = {"running": False, "container_name": ""}
+    if list_factory is None:
+        list_factory = _default_list_factory
+    if recorded is None:
+        recorded = {}
+    recorded.setdefault("run_calls", [])
+    recorded.setdefault("list_calls", [])
+
+    state: dict[str, Any] = {"running": False, "container_name": ""}
 
     def run_container(image: str, **kwargs: Any) -> dict[str, Any]:
+        recorded["run_calls"].append({"image": image, **kwargs})
         if kwargs.get("detach", True) is False:
             return {"status": "ok", "id": "committed\n"}
         state["running"] = True
         state["container_name"] = kwargs["name"]
+        recorded["container_name"] = kwargs["name"]
         return {"status": "ok", "id": kwargs["name"]}
+
+    def list_containers(include_stopped: bool = True, labels: list[str] | None = None) -> dict[str, Any]:
+        recorded["list_calls"].append({"include_stopped": include_stopped, "labels": labels})
+        containers_payload = list_factory(str(state["container_name"]), labels)
+        count = len(containers_payload) if isinstance(containers_payload, list) else 0
+        return {"status": "ok", "containers": containers_payload, "count": count}
 
     def inspect_container(container_id: str) -> dict[str, Any]:
         return {
@@ -63,7 +88,7 @@ def _run_smoke_main(
 
     def stats_container(containers: list[str] | None = None) -> dict[str, Any]:
         assert containers == [state["container_name"]]
-        return {"status": "ok", "stats": stats_factory(state["container_name"])}
+        return {"status": "ok", "stats": stats_factory(str(state["container_name"]))}
 
     def copy_from_container(_cid: str, _src: str, dest: str) -> dict[str, Any]:
         Path(dest).write_text("copy-round-trip\n")
@@ -95,7 +120,7 @@ def _run_smoke_main(
         create_volume=lambda _name: {"status": "ok"},
         inspect_volume=lambda _name: {"status": "ok"},
         run_container=run_container,
-        list_containers=lambda: {"status": "ok", "containers": []},
+        list_containers=list_containers,
         inspect_container=inspect_container,
         get_logs=lambda _cid: {"status": "ok", "logs": "smoke-ready\n"},
         stats_container=stats_container,
@@ -132,19 +157,99 @@ def _run_smoke_main(
     return cleaned
 
 
-def test_smoke_test_docstring_and_cli_help_require_1_7_1(capsys: pytest.CaptureFixture[str]) -> None:
+def test_smoke_test_docstring_and_cli_help_require_1_8_0(capsys: pytest.CaptureFixture[str]) -> None:
     smoke_test = _load_smoke_test_module()
     doc = smoke_test.__doc__ or ""
-    assert "Apple Container 1.7.1+" in doc
-    assert "1.6.1+" not in doc
+    assert "Apple Container 1.8.0+" in doc
+    assert "1.7.1+" not in doc
 
     with patch("sys.argv", ["smoke_test.py", "--help"]):
         with pytest.raises(SystemExit) as exc:
             smoke_test.main()
     assert exc.value.code == 0
     help_out = capsys.readouterr().out
-    assert "Apple Container 1.7.1+" in help_out
-    assert "1.6.1+" not in help_out
+    assert "Apple Container 1.8.0+" in help_out
+    assert "1.7.1+" not in help_out
+
+
+def test_smoke_test_labels_passed_to_run_and_verified_for_both_ls_schemas(tmp_path: Path) -> None:
+    smoke_test = _load_smoke_test_module()
+
+    # Nested `configuration.id` schema (standard `container ls --format json`)
+    recorded_nested: dict[str, Any] = {}
+    _run_smoke_main(
+        smoke_test,
+        tmp_path,
+        lambda cid: [{"id": cid, "cpuUtilization": 0.25}],
+        list_factory=lambda cid, _labels: [
+            {"configuration": {"id": "unrelated-container"}},
+            {"configuration": {"id": cid}},
+        ],
+        recorded=recorded_nested,
+    )
+    prefix = str(recorded_nested["container_name"])
+    primary_run = recorded_nested["run_calls"][0]
+    assert primary_run.get("labels") == [f"smoke-id={prefix}"]
+    list_label_args = [call["labels"] for call in recorded_nested["list_calls"]]
+    assert [f"smoke-id={prefix}"] in list_label_args
+    assert ["smoke-id"] in list_label_args
+
+    # Flat top-level `id` schema
+    recorded_flat: dict[str, Any] = {}
+    _run_smoke_main(
+        smoke_test,
+        tmp_path,
+        lambda cid: [{"id": cid, "cpuUtilization": 0.25}],
+        list_factory=lambda cid, _labels: [{"id": "unrelated"}, {"id": cid}],
+        recorded=recorded_flat,
+    )
+    flat_prefix = str(recorded_flat["container_name"])
+    flat_list_label_args = [call["labels"] for call in recorded_flat["list_calls"]]
+    assert [f"smoke-id={flat_prefix}"] in flat_list_label_args
+    assert ["smoke-id"] in flat_list_label_args
+
+
+@pytest.mark.parametrize(
+    "bad_containers",
+    [
+        [],
+        [{"id": "unrelated-container"}],
+        [{"configuration": {"id": "unrelated-container"}}],
+        [{"configuration": None}],
+        ["not-a-dict"],
+        None,
+    ],
+)
+@pytest.mark.parametrize("fail_on_key_only", [False, True])
+def test_smoke_test_label_filter_rejects_missing_or_invalid_match_and_cleans_up(
+    tmp_path: Path,
+    bad_containers: Any,
+    fail_on_key_only: bool,
+) -> None:
+    smoke_test = _load_smoke_test_module()
+    cleaned: dict[str, list[str]] = {"containers": [], "volumes": [], "networks": [], "images": []}
+
+    def list_factory(cid: str, labels: list[str] | None) -> Any:
+        if labels is None:
+            return [{"configuration": {"id": cid}}]
+        if fail_on_key_only and labels == ["smoke-id"]:
+            return bad_containers
+        if not fail_on_key_only and labels == [f"smoke-id={cid}"]:
+            return bad_containers
+        return [{"configuration": {"id": cid}}]
+
+    with pytest.raises(AssertionError):
+        _run_smoke_main(
+            smoke_test,
+            tmp_path,
+            lambda cid: [{"id": cid, "cpuUtilization": 0.5}],
+            cleaned=cleaned,
+            list_factory=list_factory,
+        )
+
+    assert len(cleaned["containers"]) == 1
+    assert len(cleaned["volumes"]) == 2
+    assert len(cleaned["networks"]) == 1
 
 
 def test_smoke_test_stats_accepts_valid_shapes_and_rejects_empty_or_non_list(tmp_path: Path) -> None:

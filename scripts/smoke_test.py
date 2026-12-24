@@ -1,6 +1,6 @@
 """Opt-in live smoke test: uv run python scripts/smoke_test.py.
 
-Requires a running Apple Container 1.7.1+ service. Creates uniquely named
+Requires a running Apple Container 1.8.0+ service. Creates uniquely named
 resources and removes only those resources; never stops the system or prunes.
 """
 
@@ -21,6 +21,20 @@ def check(result):
     if result.get("status") != "ok":
         raise RuntimeError(result)
     return result
+
+
+def _has_matching_container(entries, expected_id):
+    if not isinstance(entries, list):
+        return False
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("id") == expected_id:
+            return True
+        config = entry.get("configuration")
+        if isinstance(config, dict) and config.get("id") == expected_id:
+            return True
+    return False
 
 
 def main():
@@ -65,11 +79,22 @@ def main():
                 network=prefix,
                 network_aliases=[f"api-{prefix}.test", f".api-{prefix}.test"],
                 volumes=[f"{prefix}-rw:/data", f"{prefix}-ro:/readonly:ro"],
+                labels=[f"smoke-id={prefix}"],
                 args_override=["sh", "-c", "echo smoke-ready; sleep 600"],
             ),
         )
         created_containers.append(prefix)
         step("list", tools.list_containers())
+        exact_label_containers = step(
+            "list by exact label",
+            tools.list_containers(labels=[f"smoke-id={prefix}"]),
+        ).get("containers")
+        assert _has_matching_container(exact_label_containers, prefix), exact_label_containers
+        key_label_containers = step(
+            "list by label key",
+            tools.list_containers(labels=["smoke-id"]),
+        ).get("containers")
+        assert _has_matching_container(key_label_containers, prefix), key_label_containers
         inspection = step("inspect", tools.inspect_container(prefix))["inspection"]
         aliases = inspection[0]["configuration"]["networks"][0]["options"]["aliases"]
         assert aliases == [f"api-{prefix}.test", f".api-{prefix}.test"], aliases

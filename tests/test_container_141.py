@@ -30,9 +30,10 @@ def clear_version_cache():
         ("1.6.0", True),
         ("1.6.1", True),
         ("1.7.0", True),
-        ("1.7.1", False),
-        ("1.7.2", False),
+        ("1.7.1", True),
+        ("1.7.2", True),
         ("1.8.0", False),
+        ("1.8.1", False),
         ("2.0.0", False),
     ],
 )
@@ -47,7 +48,7 @@ def test_version_detection_and_recommendation(mocker, version, expect_recommenda
     assert result["cli_version"] == version
     assert ("recommendation" in result) is expect_recommendation
     if expect_recommendation:
-        assert "1.7.1" in result["recommendation"]
+        assert "1.8.0" in result["recommendation"]
     assert probe.call_count == 1
 
 
