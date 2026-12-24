@@ -7,7 +7,13 @@ from . import mcp, _DESTRUCTIVE, _normalize_list_result, _run_container_cmd, Con
 
 @mcp.tool()
 def create_volume(name: str, size: Optional[str] = None) -> Dict[str, Any]:
-    """Creates a new named volume with an optional size (e.g., '10G')."""
+    """
+    Creates a new named volume with an optional size (e.g., '10G').
+
+    On Apple Container 1.8.0+, named volumes are created with ordered ext4 journaling
+    by default and are sparse up to 512 GiB unless `size` (`-s`) is explicitly set,
+    with range validation on volume and journal sizes.
+    """
     args = ["volume", "create"]
     if size:
         args.extend(["-s", size])

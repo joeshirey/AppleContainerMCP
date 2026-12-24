@@ -203,7 +203,12 @@ def list_builds() -> Dict[str, Any]:
 
 @mcp.tool()
 def list_images() -> Dict[str, Any]:
-    """View available local images."""
+    """
+    View available local images.
+
+    On Apple Container 1.8.0+, the CLI warns on unreadable images while still returning
+    exit status 0; `list_images()` returns the parsed entries cleanly.
+    """
     try:
         result = _run_container_cmd(["image", "ls"])
         images = _normalize_list_result(result)
