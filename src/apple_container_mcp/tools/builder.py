@@ -10,6 +10,11 @@ def builder_start() -> Dict[str, Any]:
     """
     Start the container image builder. The builder must be running before `build_image` can succeed.
     This is a prerequisite for all image build operations.
+
+    On Apple Container 1.8.0+, builder debug mode is opt-in (`--debug` or `[build] debug = true`
+    in config, default `false`) because debug mode exposes unauthenticated pprof (`:10000`) and
+    BuildKit (`:10001`) endpoints. `builder_start` deliberately keeps debug disabled: it never
+    passes `--debug` and exposes no `debug` parameter.
     """
     try:
         _run_container_cmd(["builder", "start"])
